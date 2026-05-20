@@ -1,8 +1,6 @@
-# Sunton ESP32-8048S070 — The Practical Guide
+# Sunton ESP32-8048S070 — Arduino IDE Configuration Guide
 
-A working configuration guide for the Sunton ESP32-8048S070, a 7-inch 800x480 capacitive touch display board built around the ESP32-S3. This board ships with almost no usable documentation and the toolchain fights you at every turn. This guide is the result of working through every problem so you don't have to.
-
-Two paths are documented: ESPHome (recommended for fastest results) and Arduino IDE with LovyanGFX (for standalone projects without Home Assistant).
+A working configuration guide for the Sunton ESP32-8048S070 using Arduino IDE with LovyanGFX and LVGL. This board is a 7-inch 800x480 capacitive touch display built around the ESP32-S3, sold cheaply with almost no usable documentation. This guide documents what actually works after extensive trial and error.
 
 ---
 
@@ -19,7 +17,7 @@ Two paths are documented: ESPHome (recommended for fastest results) and Arduino 
 | Backlight | GPIO 2 (PWM via LEDC) |
 | USB | CH340 UART chip |
 
-The EK9716 is critical to know. Most ESPHome and Arduino tutorials assume an ST7262 or similar SPI panel and will not work. The EK9716 is driven entirely by the ESP32-S3 RGB parallel interface with no separate init commands.
+The EK9716 is critical to know. Most tutorials assume an ST7262 or similar SPI panel and will not work. The EK9716 is driven entirely by the ESP32-S3 RGB parallel interface with no separate init commands.
 
 ---
 
@@ -47,7 +45,7 @@ The EK9716 is critical to know. Most ESPHome and Arduino tutorials assume an ST7
 | INT | Not connected |
 | I2C Address | 0x5D |
 
-Note that several guides and the LovyanGFX default config use I2C address 0x14. Confirmed working address on this board is 0x5D.
+Note that several guides and the LovyanGFX default config use I2C address 0x14. The confirmed working address on this board is 0x5D.
 
 ### Other
 
@@ -61,176 +59,9 @@ Note that several guides and the LovyanGFX default config use I2C address 0x14. 
 
 ---
 
-## Path 1: ESPHome (Recommended)
+## Arduino IDE Setup
 
-ESPHome handles flash size, bootloader and partition table correctly out of the box. This is the fastest path to a working display.
-
-### Prerequisites
-
-- Home Assistant running somewhere on your network with the ESPHome add-on installed
-- Board connected via USB
-
-### Notes Before You Start
-
-If Home Assistant runs in VirtualBox with a bridged adapter, OTA uploads may fail on port 3232 with "No route to host". Workaround documented below.
-
-The `mipi_rgb` platform is the new standard but does not yet have an EK9716 model definition. Use the deprecated but working `rpi_dpi_rgb` platform.
-
-### Working Configuration
-
-```yaml
-esphome:
-  name: your-device-name
-  friendly_name: Your Device
-
-esp32:
-  board: esp32-s3-devkitc-1
-  framework:
-    type: esp-idf
-
-logger:
-  hardware_uart: UART0
-
-api:
-  encryption:
-    key: "YOUR_API_KEY_HERE"
-
-ota:
-  - platform: esphome
-    password: "YOUR_OTA_PASSWORD"
-
-wifi:
-  ssid: !secret wifi_ssid
-  password: !secret wifi_password
-  manual_ip:
-    static_ip: 192.168.x.xxx
-    gateway: 192.168.x.1
-    subnet: 255.255.255.0
-  ap:
-    ssid: "Fallback Hotspot"
-    password: "fallback_password"
-
-captive_portal:
-
-psram:
-  mode: octal
-  speed: 80MHz
-
-i2c:
-  - id: touch_i2c
-    sda: 19
-    scl: 20
-    frequency: 400kHz
-
-touchscreen:
-  - platform: gt911
-    id: my_touch
-    display: my_display
-    address: 0x5D
-    reset_pin: 38
-    i2c_id: touch_i2c
-
-display:
-  - platform: rpi_dpi_rgb
-    id: my_display
-    auto_clear_enabled: false
-    pclk_frequency: 16MHz
-    pclk_pin: 42
-    de_pin: 41
-    hsync_pin: 39
-    vsync_pin: 40
-    dimensions:
-      width: 800
-      height: 480
-    hsync_back_porch: 16
-    hsync_front_porch: 210
-    hsync_pulse_width: 30
-    vsync_back_porch: 10
-    vsync_front_porch: 22
-    vsync_pulse_width: 13
-    pclk_inverted: true
-    data_pins:
-      red:
-        - 14
-        - 21
-        - 47
-        - 48
-        - 45
-      green:
-        - 9
-        - 46
-        - 3
-        - 8
-        - 16
-        - 1
-      blue:
-        - 15
-        - 7
-        - 6
-        - 5
-        - 4
-
-lvgl:
-  displays:
-    - my_display
-  touchscreens:
-    - my_touch
-  pages:
-    - id: main_page
-      bg_color: 0x1C1C1C
-      widgets:
-        - label:
-            text: "Hello World"
-            align: CENTER
-            text_color: 0xFFFFFF
-
-light:
-  - platform: monochromatic
-    output: backlight_output
-    name: "Backlight"
-    id: backlight
-    default_transition_length: 0s
-    restore_mode: ALWAYS_ON
-
-output:
-  - platform: ledc
-    pin: 2
-    id: backlight_output
-    channel: 0
-    max_power: 0.7
-```
-
-### First Time Install
-
-The first compile takes 5 to 10 minutes as ESP-IDF downloads toolchains. Subsequent compiles are much faster.
-
-If OTA fails with "No route to host" from a VirtualBox HA instance, use manual download instead. Click **Install > Manual download** in the ESPHome dashboard, then flash the resulting binary with esptool:
-
-```bash
-esptool --chip esp32s3 --port /dev/cu.wchusbserial1420 --baud 921600 \
-  --before default-reset --after hard-reset \
-  write-flash 0x0 your-device-name.factory.bin
-```
-
-If the port is locked, kill the holding process first:
-
-```bash
-kill $(lsof -t /dev/cu.wchusbserial1420)
-```
-
-### Display Quirks
-
-The EK9716 panel has a slight blue cast and washed out highlights. This is a hardware characteristic and cannot be corrected via ESPHome since `rpi_dpi_rgb` does not support gamma tables. The cast is visible on photos and gradients but not on solid colours or UI elements.
-
-The backlight is bright. Setting `max_power: 0.7` on the LEDC output reduces it to a more comfortable level without sacrificing visibility.
-
----
-
-## Path 2: Arduino IDE with LovyanGFX
-
-This path is harder but produces a standalone device with no HA dependency. Reserve a couple of hours for the toolchain fights.
-
-### Required Settings (Tools Menu)
+### Required Tools Menu Settings
 
 | Setting | Value |
 |---|---|
@@ -248,30 +79,70 @@ This path is harder but produces a standalone device with no HA dependency. Rese
 
 ### Critical: ESP32 Arduino Core Version
 
-The ESP32 Arduino core version matters. Versions 3.x have a bug where `LCD_CAM interrupt allocation` fails and the board boot loops with the error `No free interrupt inputs for LCD_CAM interrupt`. Downgrade to **2.0.17** via Boards Manager.
+The ESP32 Arduino core version matters. Versions 3.x have a bug where LCD_CAM interrupt allocation fails and the board boot loops with the error:
+
+```
+E (14) intr_alloc: No free interrupt inputs for LCD_CAM interrupt (flags 0x80E)
+```
+
+Downgrade to **2.0.17** via Boards Manager. In Arduino IDE go to **Tools > Board > Boards Manager**, search `esp32`, and select version 2.0.17.
 
 ### Critical: Flash Size Bug in Core 3.x
 
-If you must use core 3.x, be aware that `esp32.build.flash_size` is hardcoded to 4MB in `boards.txt` regardless of the Tools menu setting. This produces a partition table that exceeds the supposed flash size and the board boot loops. Patch `boards.txt` and `platform.txt` to set the default to 16MB, clear the Arduino cache, and recompile.
+If for any reason you must use core 3.x, be aware that `esp32.build.flash_size` is hardcoded to 4MB in both `boards.txt` and `platform.txt` regardless of the Tools menu setting. This produces a partition table that exceeds the supposed flash size and the board boot loops with:
 
-### Required Libraries
+```
+E (29) flash_parts: partition 3 invalid - offset 0x310000 size 0x300000 exceeds flash chip size 0x400000
+```
+
+The fix is to patch both files to set the default to 16MB, clear the Arduino cache, and recompile:
+
+```bash
+sed -i '' 's/^esp32s3.build.flash_size=4MB/esp32s3.build.flash_size=16MB/' \
+  ~/Library/Arduino15/packages/esp32/hardware/esp32/3.3.8/boards.txt
+
+sed -i '' 's/^build.flash_size=4MB/build.flash_size=16MB/' \
+  ~/Library/Arduino15/packages/esp32/hardware/esp32/3.3.8/platform.txt
+
+rm -rf ~/Library/Caches/arduino/sketches/
+```
+
+Using core 2.0.17 avoids this entirely.
+
+### CH340 Driver
+
+The board uses a CH340 USB-to-serial chip. If your Mac does not show a `/dev/cu.wchusbserial*` device when the board is plugged in, install the driver from:
+
+```
+https://www.wch-ic.com/downloads/CH341SER_MAC_ZIP.html
+```
+
+The filename says CH341 but it covers the CH340.
+
+---
+
+## Required Libraries
+
+Install via Arduino IDE Library Manager.
 
 | Library | Version |
 |---|---|
-| LovyanGFX | 1.2.21 |
-| lvgl | 8.4.0 |
+| LovyanGFX | 1.2.21 or later |
+| lvgl | 8.4.0 (not v9) |
 
-LVGL v9 has a completely different driver API. The code below is for v8.
+LVGL v9 has a completely different driver API. The code in this guide is written for v8. If you have v9 installed, downgrade it.
 
-### lv_conf.h Setup
+---
 
-After installing LVGL, copy the template config:
+## lv_conf.h Setup
+
+After installing LVGL, copy the template config and place it where LVGL expects:
 
 ```bash
 cp ~/Documents/Arduino/libraries/lvgl/lv_conf_template.h ~/Documents/Arduino/libraries/lv_conf.h
 ```
 
-Then enable it and the required fonts:
+Then enable the config and the required fonts:
 
 ```bash
 sed -i '' 's/#if 0/#if 1/' ~/Documents/Arduino/libraries/lv_conf.h
@@ -279,20 +150,24 @@ sed -i '' 's/#define LV_FONT_MONTSERRAT_16 0/#define LV_FONT_MONTSERRAT_16 1/' ~
 sed -i '' 's/#define LV_FONT_MONTSERRAT_24 0/#define LV_FONT_MONTSERRAT_24 1/' ~/Documents/Arduino/libraries/lv_conf.h
 ```
 
-### Touch I2C Address Patch
+---
 
-LovyanGFX's bundled Sunton header has the wrong I2C address. Edit it:
+## Touch I2C Address Patch
+
+LovyanGFX includes a bundled config for this board at `LGFX_Sunton_ESP32-8048S070.h`, but the I2C address is wrong. Patch it:
 
 ```bash
 sed -i '' 's/cfg.i2c_addr   = 0x14;/cfg.i2c_addr   = 0x5D;/' \
   ~/Documents/Arduino/libraries/LovyanGFX/src/lgfx_user/LGFX_Sunton_ESP32-8048S070.h
 ```
 
-### Working Sketch
+---
+
+## Working Sketch
 
 Create two files in your sketch folder.
 
-**lgfx_config.h:**
+### lgfx_config.h
 
 ```cpp
 #pragma once
@@ -303,7 +178,7 @@ Create two files in your sketch folder.
 #include <lgfx_user/LGFX_Sunton_ESP32-8048S070.h>
 ```
 
-**Main sketch (.ino):**
+### Main sketch (.ino)
 
 ```cpp
 #include "lgfx_config.h"
@@ -312,6 +187,9 @@ Create two files in your sketch folder.
 static LGFX lcd;
 static lv_disp_draw_buf_t draw_buf;
 static lv_color_t buf1[800 * 10];
+
+static lv_obj_t *touch_label;
+static lv_obj_t *coord_label;
 
 void my_disp_flush(lv_disp_drv_t *disp, const lv_area_t *area, lv_color_t *color_p) {
   uint16_t w = area->x2 - area->x1 + 1;
@@ -329,6 +207,9 @@ void my_touchpad_read(lv_indev_drv_t *indev, lv_indev_data_t *data) {
     data->state = LV_INDEV_STATE_PR;
     data->point.x = x;
     data->point.y = y;
+    char buf[32];
+    snprintf(buf, sizeof(buf), "X: %d  Y: %d", x, y);
+    lv_label_set_text(coord_label, buf);
   } else {
     data->state = LV_INDEV_STATE_REL;
   }
@@ -341,6 +222,7 @@ void setup() {
   pinMode(2, OUTPUT);
   digitalWrite(2, HIGH);
 
+  // GT911 reset sequence
   pinMode(38, OUTPUT);
   digitalWrite(38, LOW);
   delay(10);
@@ -348,6 +230,7 @@ void setup() {
   delay(100);
 
   lcd.init();
+  lcd.setRotation(0);
 
   lv_init();
   lv_disp_draw_buf_init(&draw_buf, buf1, NULL, 800 * 10);
@@ -366,9 +249,15 @@ void setup() {
   indev_drv.read_cb = my_touchpad_read;
   lv_indev_drv_register(&indev_drv);
 
-  lv_obj_t *label = lv_label_create(lv_scr_act());
-  lv_label_set_text(label, "Touch Anywhere");
-  lv_obj_align(label, LV_ALIGN_CENTER, 0, 0);
+  touch_label = lv_label_create(lv_scr_act());
+  lv_label_set_text(touch_label, "Touch Anywhere");
+  lv_obj_set_style_text_font(touch_label, &lv_font_montserrat_24, 0);
+  lv_obj_align(touch_label, LV_ALIGN_CENTER, 0, 0);
+
+  coord_label = lv_label_create(lv_scr_act());
+  lv_label_set_text(coord_label, "X: -  Y: -");
+  lv_obj_set_style_text_font(coord_label, &lv_font_montserrat_16, 0);
+  lv_obj_align(coord_label, LV_ALIGN_BOTTOM_RIGHT, -20, -20);
 }
 
 void loop() {
@@ -377,9 +266,23 @@ void loop() {
 }
 ```
 
-### Known Issue: Screen Tearing on Touch
+---
 
-When using LVGL with the GT911 on this RGB panel, reading touch coordinates via I2C during the LVGL render cycle causes visible tearing on the display. This is because RGB panels need continuous refresh and any bus interruption produces artifacts. Workarounds include using a sprite buffer in PSRAM for double buffering, or reading touch coordinates only between LVGL frames. This is a known limitation of the LovyanGFX RGB panel implementation.
+## Known Issues
+
+### Screen Tearing on Touch
+
+When using LVGL with the GT911 on this RGB panel, reading touch coordinates via I2C during the LVGL render cycle causes visible tearing on the display. This is because RGB panels need continuous refresh and any bus interruption produces artifacts.
+
+Workarounds include using a sprite buffer in PSRAM for double buffering, or reading touch coordinates only between LVGL frames. This is a known limitation of the LovyanGFX RGB panel implementation and not unique to this board.
+
+### Blue Cast on Display
+
+The EK9716 panel has a slight blue cast and washed out highlights. This is a hardware characteristic of the panel and cannot be corrected easily in software. It is visible on photos and gradients but not on solid colours or UI elements. For a dashboard or control panel application this is not a problem.
+
+### Arduino IDE 2.x Serial Monitor
+
+Arduino IDE 2.x sometimes does not reattach Serial Monitor after upload, showing only the bootloader output and missing all your `Serial.print` calls. Close and reopen Serial Monitor from the Tools menu, or unplug and replug the USB cable.
 
 ---
 
@@ -387,16 +290,16 @@ When using LVGL with the GT911 on this RGB panel, reading touch coordinates via 
 
 | Symptom | Cause | Fix |
 |---|---|---|
-| Boot loop with partition error | Wrong flash size in bootloader | Use ESPHome, or downgrade to core 2.0.17 |
+| Boot loop with partition error | Flash size wrong in bootloader | Downgrade to core 2.0.17 or patch core 3.x files |
 | White screen on boot | Normal panel default state | Wait for code to initialise display |
-| Black screen, backlight on | Wrong pin order or timings | Use the exact pin config in this guide |
-| Garbled image | Wrong PCLK frequency or polarity | Set 16MHz and pclk_inverted true |
+| Black screen, backlight on | Wrong pin order or timings | Use exact pin config in this guide |
+| Garbled image like a broken TV | Wrong PCLK frequency or polarity | Use config from LovyanGFX Sunton header |
 | LCD_CAM interrupt error | Core 3.x bug | Downgrade to core 2.0.17 |
-| Touch not detected | Wrong I2C address | Use 0x5D, not 0x14 |
+| Touch not detected | Wrong I2C address | Patch LovyanGFX header to 0x5D |
 | Display works but touch silent | LVGL not polling input device | Verify indev_drv registration |
-| OTA fails from VirtualBox | Bridged network port blocking | Use manual download and esptool |
 | Serial Monitor silent after upload | Arduino IDE 2.x serial reattach bug | Close and reopen Serial Monitor |
-| Blue cast on photos | Panel gamma characteristic | Hardware limitation, not fixable in software |
+| Code crashes on boot | LVGL v9 installed instead of v8 | Downgrade LVGL to 8.4.0 |
+| PSRAM allocation fails | PSRAM not enabled | Set PSRAM to OPI PSRAM in Tools menu |
 
 ---
 
@@ -404,17 +307,16 @@ When using LVGL with the GT911 on this RGB panel, reading touch coordinates via 
 
 - Tasmota issue thread that identified the EK9716 driver and correct pin order: https://github.com/arendst/Tasmota/issues/20341
 - LovyanGFX library: https://github.com/lovyan03/LovyanGFX
-- ESPHome documentation: https://esphome.io
-- Original manufacturer documentation: http://pan.jczn1688.com/directlink/1/ESP32%20module/7.0inch_ESP32-8048S070.zip
+- LVGL documentation: https://docs.lvgl.io
 
 ---
 
 ## Contributing
 
-Pull requests welcome. If you find a working configuration for the screen tearing issue in Arduino, or successful gamma correction for the EK9716, please share.
+Pull requests welcome. If you find a working configuration for the screen tearing issue or gamma correction for the EK9716, please share.
 
 ---
 
 ## License
 
-MIT. Use this however helps you.
+MIT.
